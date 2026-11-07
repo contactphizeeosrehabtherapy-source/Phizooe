@@ -175,40 +175,86 @@ const DEFAULT_SITE_CONTENT = {
 
 const STORAGE_KEY = 'phizeeo_site_content_v2';
 
+function mergeSavedContent(savedContent) {
+  if (!savedContent || typeof savedContent !== 'object') {
+    return DEFAULT_SITE_CONTENT;
+  }
+
+  return {
+    ...DEFAULT_SITE_CONTENT,
+    ...savedContent,
+    hero: { ...DEFAULT_SITE_CONTENT.hero, ...(savedContent.hero || {}) },
+    contact: { ...DEFAULT_SITE_CONTENT.contact, ...(savedContent.contact || {}) },
+    pictures: savedContent.pictures?.length ? savedContent.pictures : DEFAULT_SITE_CONTENT.pictures,
+    services: savedContent.services?.length ? savedContent.services : DEFAULT_SITE_CONTENT.services,
+    doctors: savedContent.doctors?.length ? savedContent.doctors : DEFAULT_SITE_CONTENT.doctors,
+    testimonials: savedContent.testimonials?.length ? savedContent.testimonials : DEFAULT_SITE_CONTENT.testimonials,
+    appointments: savedContent.appointments || []
+  };
+}
+
+function readStoredSiteContent(rawValue) {
+  try {
+    const payload = rawValue ?? localStorage.getItem(STORAGE_KEY);
+    if (!payload) return DEFAULT_SITE_CONTENT;
+
+    const parsed = JSON.parse(payload);
+    return mergeSavedContent(parsed);
+  } catch (e) {
+    console.warn('Failed to parse saved site content:', e);
+    return DEFAULT_SITE_CONTENT;
+  }
+}
+
 const SiteContentContext = createContext();
 
 export function SiteContentProvider({ children }) {
-  const [siteContent, setSiteContent] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        return {
-          ...DEFAULT_SITE_CONTENT,
-          ...parsed,
-          hero: { ...DEFAULT_SITE_CONTENT.hero, ...(parsed.hero || {}) },
-          contact: { ...DEFAULT_SITE_CONTENT.contact, ...(parsed.contact || {}) },
-          pictures: parsed.pictures?.length ? parsed.pictures : DEFAULT_SITE_CONTENT.pictures,
-          services: parsed.services?.length ? parsed.services : DEFAULT_SITE_CONTENT.services,
-          doctors: parsed.doctors?.length ? parsed.doctors : DEFAULT_SITE_CONTENT.doctors,
-          testimonials: parsed.testimonials?.length ? parsed.testimonials : DEFAULT_SITE_CONTENT.testimonials,
-          appointments: parsed.appointments || []
-        };
-      }
-    } catch (e) {
-      console.warn('Failed to parse saved site content:', e);
-    }
-    return DEFAULT_SITE_CONTENT;
-  });
+  const [siteContent, setSiteContent] = useState(() => readStoredSiteContent());
 
-  // Save to local storage on any change
+  // Save to local storage on any change and notify other tabs/windows on the same device
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(siteContent));
+      const serialized = JSON.stringify(siteContent);
+      localStorage.setItem(STORAGE_KEY, serialized);
+
+      if ('BroadcastChannel' in window) {
+        const channel = new BroadcastChannel('phizeeo_site_content_sync');
+        channel.postMessage({ key: STORAGE_KEY, payload: serialized });
+        channel.close();
+      }
     } catch (e) {
       console.warn('Failed to save site content to localStorage:', e);
     }
   }, [siteContent]);
+
+  useEffect(() => {
+    const handleStorage = (event) => {
+      if (event.key !== STORAGE_KEY || !event.newValue) return;
+      setSiteContent(readStoredSiteContent(event.newValue));
+    };
+
+    const handleChannelMessage = (event) => {
+      if (!event.data || event.data.key !== STORAGE_KEY) return;
+      setSiteContent(readStoredSiteContent(event.data.payload));
+    };
+
+    window.addEventListener('storage', handleStorage);
+
+    if ('BroadcastChannel' in window) {
+      const channel = new BroadcastChannel('phizeeo_site_content_sync');
+      channel.onmessage = handleChannelMessage;
+
+      return () => {
+        channel.onmessage = null;
+        channel.close();
+        window.removeEventListener('storage', handleStorage);
+      };
+    }
+
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
 
   // Fetch real appointments from Supabase if connected
   useEffect(() => {
