@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { 
   Lock, Key, Image as ImageIcon, Edit3, Users, Stethoscope, Briefcase, 
@@ -114,11 +114,6 @@ export default function AdminPage() {
   // --- TAB 2: HERO & SITE CONTENT EDITOR ---
   const [heroForm, setHeroForm] = useState(siteContent.hero);
   const [contactForm, setContactForm] = useState(siteContent.contact);
-
-  useEffect(() => {
-    setHeroForm(siteContent.hero);
-    setContactForm(siteContent.contact);
-  }, [siteContent]);
 
   const handleSaveHero = (e) => {
     e.preventDefault();

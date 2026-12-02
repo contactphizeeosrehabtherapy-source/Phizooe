@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 
 const DEFAULT_SITE_CONTENT = {
@@ -174,6 +174,7 @@ const DEFAULT_SITE_CONTENT = {
 };
 
 const STORAGE_KEY = 'phizeeo_site_content_v2';
+const LOCAL_EDIT_MARKER = 'phizeeo_site_content_local_edit';
 
 function mergeSavedContent(savedContent) {
   if (!savedContent || typeof savedContent !== 'object') {
@@ -185,11 +186,11 @@ function mergeSavedContent(savedContent) {
     ...savedContent,
     hero: { ...DEFAULT_SITE_CONTENT.hero, ...(savedContent.hero || {}) },
     contact: { ...DEFAULT_SITE_CONTENT.contact, ...(savedContent.contact || {}) },
-    pictures: savedContent.pictures?.length ? savedContent.pictures : DEFAULT_SITE_CONTENT.pictures,
-    services: savedContent.services?.length ? savedContent.services : DEFAULT_SITE_CONTENT.services,
-    doctors: savedContent.doctors?.length ? savedContent.doctors : DEFAULT_SITE_CONTENT.doctors,
-    testimonials: savedContent.testimonials?.length ? savedContent.testimonials : DEFAULT_SITE_CONTENT.testimonials,
-    appointments: savedContent.appointments || []
+    pictures: Array.isArray(savedContent.pictures) ? savedContent.pictures : DEFAULT_SITE_CONTENT.pictures,
+    services: Array.isArray(savedContent.services) ? savedContent.services : DEFAULT_SITE_CONTENT.services,
+    doctors: Array.isArray(savedContent.doctors) ? savedContent.doctors : DEFAULT_SITE_CONTENT.doctors,
+    testimonials: Array.isArray(savedContent.testimonials) ? savedContent.testimonials : DEFAULT_SITE_CONTENT.testimonials,
+    appointments: Array.isArray(savedContent.appointments) ? savedContent.appointments : []
   };
 }
 
@@ -210,22 +211,85 @@ const SiteContentContext = createContext();
 
 export function SiteContentProvider({ children }) {
   const [siteContent, setSiteContent] = useState(() => readStoredSiteContent());
+  const [isContentHydrated, setIsContentHydrated] = useState(false);
 
-  // Save to local storage on any change and notify other tabs/windows on the same device
+  // Load shared website content from Supabase first, then use it across all devices.
   useEffect(() => {
-    try {
-      const serialized = JSON.stringify(siteContent);
-      localStorage.setItem(STORAGE_KEY, serialized);
+    let isMounted = true;
 
-      if ('BroadcastChannel' in window) {
-        const channel = new BroadcastChannel('phizeeo_site_content_sync');
-        channel.postMessage({ key: STORAGE_KEY, payload: serialized });
-        channel.close();
+    async function fetchSharedContent() {
+      try {
+        const { data, error } = await supabase
+          .from('site_content')
+          .select('content')
+          .eq('id', 'main')
+          .maybeSingle();
+
+        if (!error && data?.content && isMounted) {
+          // Supabase is the single source of truth for published content.
+          // Always sync from it so every device (desktop and mobile) shows the
+          // same latest data. localStorage is only a per-browser cache and must
+          // not pin the desktop view to stale data while mobile fetches fresh.
+          setSiteContent((prev) => {
+            const next = mergeSavedContent({
+              ...data.content,
+              appointments: prev.appointments || data.content.appointments || []
+            });
+            return JSON.stringify(next) !== JSON.stringify(prev) ? next : prev;
+          });
+        }
+      } catch (err) {
+        console.warn('Could not load shared site content:', err);
+      } finally {
+        if (isMounted) setIsContentHydrated(true);
       }
-    } catch (e) {
-      console.warn('Failed to save site content to localStorage:', e);
     }
-  }, [siteContent]);
+
+    fetchSharedContent();
+
+    // Poll briefly so an open website on another device refreshes changes.
+    const pollingInterval = window.setInterval(fetchSharedContent, 15000);
+
+    return () => {
+      isMounted = false;
+      window.clearInterval(pollingInterval);
+    };
+  }, []);
+
+  // Save shared content to Supabase whenever an admin change is made.
+  useEffect(() => {
+    if (!isContentHydrated) return;
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const serialized = JSON.stringify(siteContent);
+        localStorage.setItem(STORAGE_KEY, serialized);
+        localStorage.setItem(LOCAL_EDIT_MARKER, String(Date.now()));
+
+        const { error } = await supabase
+          .from('site_content')
+          .upsert({
+            id: 'main',
+            content: siteContent,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'id' });
+
+        if (error) {
+          console.warn('Could not save shared site content:', error.message);
+        }
+
+        if ('BroadcastChannel' in window) {
+          const channel = new BroadcastChannel('phizeeo_site_content_sync');
+          channel.postMessage({ key: STORAGE_KEY, payload: serialized });
+          channel.close();
+        }
+      } catch (e) {
+        console.warn('Failed to save site content:', e);
+      }
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [siteContent, isContentHydrated]);
 
   useEffect(() => {
     const handleStorage = (event) => {
