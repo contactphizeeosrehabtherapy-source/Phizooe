@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { supabase } from '../lib/supabase';
+import { STORAGE_KEY, LOCAL_EDIT_MARKER } from '../context/SiteContentContext';
 import { 
   Lock, Key, Image as ImageIcon, Edit3, Users, Stethoscope, Briefcase, 
   MessageSquare, Calendar, Trash2, CheckCircle, Upload, Eye, RefreshCw, 
   Plus, ExternalLink, Download, UploadCloud, Star, Phone, MessageCircle, 
-  ShieldCheck, AlertCircle, ArrowLeft, LogOut, Check, X, Camera
+  ShieldCheck, AlertCircle, ArrowLeft, LogOut, Check, X, Camera, Send
 } from 'lucide-react';
 import { useSiteContent } from '../context/SiteContentContext';
 
@@ -40,12 +42,49 @@ export default function AdminPage() {
 
   // Toast Notification
   const [toastMessage, setToastMessage] = useState('');
+  const [isPublishing, setIsPublishing] = useState(false);
 
   const showToast = (msg) => {
     setToastMessage(msg);
     setTimeout(() => {
       setToastMessage('');
     }, 3500);
+  };
+
+  // Publish current content to Supabase so every device (desktop & mobile)
+  // reads the same single source of truth. Clears the per-browser localStorage
+  // edit marker so other devices re-sync on their next fetch, and broadcasts
+  // to other open tabs on this device to refresh immediately.
+  const handlePublishAllDevices = async () => {
+    setIsPublishing(true);
+    try {
+      const serialized = JSON.stringify(siteContent);
+      localStorage.setItem(STORAGE_KEY, serialized);
+      localStorage.removeItem(LOCAL_EDIT_MARKER);
+
+      const { error } = await supabase
+        .from('site_content')
+        .upsert({
+          id: 'main',
+          content: siteContent,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'id' });
+
+      if (error) throw error;
+
+      if ('BroadcastChannel' in window) {
+        const channel = new BroadcastChannel('phizeeo_site_content_sync');
+        channel.postMessage({ key: STORAGE_KEY, payload: serialized });
+        channel.close();
+      }
+
+      showToast('Published to all devices — desktop and mobile are in sync.');
+    } catch (e) {
+      console.warn('Publish failed:', e);
+      showToast('Publish failed. Check console for details.');
+    } finally {
+      setIsPublishing(false);
+    }
   };
 
   // Auth Handler
@@ -330,6 +369,23 @@ export default function AdminPage() {
           <Link to="/" target="_blank" className="btn btn-outline-light btn-sm" title="Open live website in new tab">
             <Eye size={16} /> View Live Website <ExternalLink size={14} />
           </Link>
+
+          <button 
+            onClick={handlePublishAllDevices}
+            disabled={isPublishing}
+            className="btn btn-primary btn-sm"
+            title="Publish current content to all devices (desktop & mobile)"
+          >
+            {isPublishing ? (
+              <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <Send size={14} style={{ animation: 'spin 1s linear infinite' }} /> Publishing...
+              </span>
+            ) : (
+              <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <Send size={14} /> Publish to All Devices
+              </span>
+            )}
+          </button>
 
           <button 
             onClick={() => {

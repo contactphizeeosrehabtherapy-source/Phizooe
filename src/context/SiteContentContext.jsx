@@ -176,6 +176,8 @@ const DEFAULT_SITE_CONTENT = {
 const STORAGE_KEY = 'phizeeo_site_content_v2';
 const LOCAL_EDIT_MARKER = 'phizeeo_site_content_local_edit';
 
+export { STORAGE_KEY, LOCAL_EDIT_MARKER };
+
 function mergeSavedContent(savedContent) {
   if (!savedContent || typeof savedContent !== 'object') {
     return DEFAULT_SITE_CONTENT;

@@ -2487,3 +2487,25 @@ button, a, input, select, textarea {
   display: none;
 }
 
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.publish-sync-btn {
+  position: relative;
+  overflow: hidden;
+}
+
+.publish-sync-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.35), transparent);
+  transform: translateX(-100%);
+  animation: publish-shine 2s infinite;
+}
+
+@keyframes publish-shine {
+  100% { transform: translateX(100%); }
+}
+
