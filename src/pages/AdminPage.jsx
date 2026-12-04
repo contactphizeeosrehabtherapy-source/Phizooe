@@ -13,6 +13,7 @@ import { useSiteContent } from '../context/SiteContentContext';
 export default function AdminPage() {
   const {
     siteContent,
+    isLoading,
     updateHeroContent,
     updateContactContent,
     addPicture,
@@ -52,16 +53,14 @@ export default function AdminPage() {
   };
 
   // Publish current content to Supabase so every device (desktop & mobile)
-  // reads the same single source of truth. Clears the per-browser localStorage
-  // edit marker so other devices re-sync on their next fetch, and broadcasts
-  // to other open tabs on this device to refresh immediately.
+// reads the same single source of truth. Writes to Supabase first, then
+// updates localStorage as cache, and broadcasts to other tabs.
   const handlePublishAllDevices = async () => {
     setIsPublishing(true);
     try {
       const serialized = JSON.stringify(siteContent);
-      localStorage.setItem(STORAGE_KEY, serialized);
-      localStorage.removeItem(LOCAL_EDIT_MARKER);
 
+      // Write to Supabase first (single source of truth).
       const { error } = await supabase
         .from('site_content')
         .upsert({
@@ -72,6 +71,11 @@ export default function AdminPage() {
 
       if (error) throw error;
 
+      // Update localStorage cache only after successful Supabase write.
+      localStorage.setItem(STORAGE_KEY, serialized);
+      localStorage.removeItem(LOCAL_EDIT_MARKER);
+
+      // Broadcast to other tabs in this browser for instant refresh.
       if ('BroadcastChannel' in window) {
         const channel = new BroadcastChannel('phizeeo_site_content_sync');
         channel.postMessage({ key: STORAGE_KEY, payload: serialized });
