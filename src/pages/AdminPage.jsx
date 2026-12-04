@@ -144,9 +144,14 @@ export default function AdminPage() {
 
   const handleSaveHero = async (e) => {
     e.preventDefault();
-    updateHeroContent(heroForm);
-    updateContactContent(contactForm);
-    const result = await saveContent(siteContent);
+    // Build updated content object directly (React state updates are async,
+    // so siteContent here still has old values).
+    const nextContent = {
+      ...siteContent,
+      hero: { ...siteContent.hero, ...heroForm },
+      contact: { ...siteContent.contact, ...contactForm }
+    };
+    const result = await saveContent(nextContent);
     if (result?.success) {
       showToast('Saved to database — all devices will update within seconds.');
     } else {
