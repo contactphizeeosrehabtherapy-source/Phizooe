@@ -139,19 +139,13 @@ export default function AdminPage() {
   };
 
   // --- TAB 2: HERO & SITE CONTENT EDITOR ---
-  const [heroForm, setHeroForm] = useState(siteContent.hero);
-  const [contactForm, setContactForm] = useState(siteContent.contact);
+  // Forms are controlled directly by siteContent.hero / siteContent.contact so
+  // they always reflect the latest Supabase data (including Realtime updates
+  // from other admin devices). No separate local draft state that can go stale.
 
   const handleSaveHero = async (e) => {
     e.preventDefault();
-    // Build updated content object directly (React state updates are async,
-    // so siteContent here still has old values).
-    const nextContent = {
-      ...siteContent,
-      hero: { ...siteContent.hero, ...heroForm },
-      contact: { ...siteContent.contact, ...contactForm }
-    };
-    const result = await saveContent(nextContent);
+    const result = await saveContent(siteContent);
     if (result?.success) {
       showToast('Saved to database — all devices will update within seconds.');
     } else {
@@ -755,8 +749,8 @@ export default function AdminPage() {
                       <label>Hero Category Tagline (Eyebrow)</label>
                       <input 
                         type="text" 
-                        value={heroForm.eyebrow} 
-                        onChange={(e) => setHeroForm({ ...heroForm, eyebrow: e.target.value })}
+                        value={siteContent.hero.eyebrow} 
+                        onChange={(e) => updateHeroContent({ eyebrow: e.target.value })}
                         className="form-control"
                       />
                     </div>
@@ -765,8 +759,8 @@ export default function AdminPage() {
                       <label>Script Motto / Tagline</label>
                       <input 
                         type="text" 
-                        value={heroForm.tagline} 
-                        onChange={(e) => setHeroForm({ ...heroForm, tagline: e.target.value })}
+                        value={siteContent.hero.tagline} 
+                        onChange={(e) => updateHeroContent({ tagline: e.target.value })}
                         className="form-control"
                       />
                     </div>
@@ -777,8 +771,8 @@ export default function AdminPage() {
                       <label>Headline Prefix</label>
                       <input 
                         type="text" 
-                        value={heroForm.titlePrefix} 
-                        onChange={(e) => setHeroForm({ ...heroForm, titlePrefix: e.target.value })}
+                        value={siteContent.hero.titlePrefix} 
+                        onChange={(e) => updateHeroContent({ titlePrefix: e.target.value })}
                         className="form-control"
                       />
                     </div>
@@ -786,8 +780,8 @@ export default function AdminPage() {
                       <label>Highlighted Word (Orange)</label>
                       <input 
                         type="text" 
-                        value={heroForm.titleHighlight} 
-                        onChange={(e) => setHeroForm({ ...heroForm, titleHighlight: e.target.value })}
+                        value={siteContent.hero.titleHighlight} 
+                        onChange={(e) => updateHeroContent({ titleHighlight: e.target.value })}
                         className="form-control"
                       />
                     </div>
@@ -795,8 +789,8 @@ export default function AdminPage() {
                       <label>Headline Suffix</label>
                       <input 
                         type="text" 
-                        value={heroForm.titleSuffix} 
-                        onChange={(e) => setHeroForm({ ...heroForm, titleSuffix: e.target.value })}
+                        value={siteContent.hero.titleSuffix} 
+                        onChange={(e) => updateHeroContent({ titleSuffix: e.target.value })}
                         className="form-control"
                       />
                     </div>
@@ -806,8 +800,8 @@ export default function AdminPage() {
                     <label>Hero Subtitle / Description</label>
                     <textarea 
                       rows={3} 
-                      value={heroForm.subtext} 
-                      onChange={(e) => setHeroForm({ ...heroForm, subtext: e.target.value })}
+                      value={siteContent.hero.subtext} 
+                      onChange={(e) => updateHeroContent({ subtext: e.target.value })}
                       className="form-control"
                     />
                   </div>
@@ -817,13 +811,13 @@ export default function AdminPage() {
                     <div style={{ display: 'flex', gap: '0.75rem' }}>
                       <input 
                         type="text" 
-                        value={heroForm.image} 
-                        onChange={(e) => setHeroForm({ ...heroForm, image: e.target.value })}
+                        value={siteContent.hero.image} 
+                        onChange={(e) => updateHeroContent({ image: e.target.value })}
                         className="form-control"
                         style={{ flex: 1 }}
                       />
                       <img 
-                        src={heroForm.image} 
+                        src={siteContent.hero.image} 
                         alt="Hero Preview" 
                         style={{ width: '48px', height: '48px', borderRadius: '6px', objectFit: 'cover', border: '1px solid var(--color-dark-border)' }} 
                       />
@@ -835,8 +829,8 @@ export default function AdminPage() {
                       <label>Trust Badge 1</label>
                       <input 
                         type="text" 
-                        value={heroForm.googleRatingText} 
-                        onChange={(e) => setHeroForm({ ...heroForm, googleRatingText: e.target.value })}
+                        value={siteContent.hero.googleRatingText} 
+                        onChange={(e) => updateHeroContent({ googleRatingText: e.target.value })}
                         className="form-control"
                       />
                     </div>
@@ -844,8 +838,8 @@ export default function AdminPage() {
                       <label>Trust Badge 2</label>
                       <input 
                         type="text" 
-                        value={heroForm.trustBadge2} 
-                        onChange={(e) => setHeroForm({ ...heroForm, trustBadge2: e.target.value })}
+                        value={siteContent.hero.trustBadge2} 
+                        onChange={(e) => updateHeroContent({ trustBadge2: e.target.value })}
                         className="form-control"
                       />
                     </div>
@@ -853,8 +847,8 @@ export default function AdminPage() {
                       <label>Trust Badge 3</label>
                       <input 
                         type="text" 
-                        value={heroForm.trustBadge3} 
-                        onChange={(e) => setHeroForm({ ...heroForm, trustBadge3: e.target.value })}
+                        value={siteContent.hero.trustBadge3} 
+                        onChange={(e) => updateHeroContent({ trustBadge3: e.target.value })}
                         className="form-control"
                       />
                     </div>
@@ -872,8 +866,8 @@ export default function AdminPage() {
                       <label>Phone Number Display</label>
                       <input 
                         type="text" 
-                        value={contactForm.phone} 
-                        onChange={(e) => setContactForm({ ...contactForm, phone: e.target.value })}
+                        value={siteContent.contact.phone} 
+                        onChange={(e) => updateContactContent({ phone: e.target.value })}
                         className="form-control"
                       />
                     </div>
@@ -882,8 +876,8 @@ export default function AdminPage() {
                       <label>WhatsApp Number (Country Code without +)</label>
                       <input 
                         type="text" 
-                        value={contactForm.whatsappNumber} 
-                        onChange={(e) => setContactForm({ ...contactForm, whatsappNumber: e.target.value })}
+                        value={siteContent.contact.whatsappNumber} 
+                        onChange={(e) => updateContactContent({ whatsappNumber: e.target.value })}
                         className="form-control"
                       />
                     </div>
@@ -894,8 +888,8 @@ export default function AdminPage() {
                       <label>Email Address</label>
                       <input 
                         type="email" 
-                        value={contactForm.email} 
-                        onChange={(e) => setContactForm({ ...contactForm, email: e.target.value })}
+                        value={siteContent.contact.email} 
+                        onChange={(e) => updateContactContent({ email: e.target.value })}
                         className="form-control"
                       />
                     </div>
@@ -904,8 +898,8 @@ export default function AdminPage() {
                       <label>Operating Hours</label>
                       <input 
                         type="text" 
-                        value={contactForm.workingHours} 
-                        onChange={(e) => setContactForm({ ...contactForm, workingHours: e.target.value })}
+                        value={siteContent.contact.workingHours} 
+                        onChange={(e) => updateContactContent({ workingHours: e.target.value })}
                         className="form-control"
                       />
                     </div>
@@ -915,8 +909,8 @@ export default function AdminPage() {
                     <label>Physical Address / Service Area</label>
                     <input 
                       type="text" 
-                      value={contactForm.address} 
-                      onChange={(e) => setContactForm({ ...contactForm, address: e.target.value })}
+                      value={siteContent.contact.address} 
+                      onChange={(e) => updateContactContent({ address: e.target.value })}
                       className="form-control"
                     />
                   </div>
