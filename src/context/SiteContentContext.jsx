@@ -196,93 +196,110 @@ function mergeSavedContent(savedContent) {
   };
 }
 
-function readStoredSiteContent(rawValue) {
-  try {
-    const payload = rawValue ?? localStorage.getItem(STORAGE_KEY);
-    if (!payload) return DEFAULT_SITE_CONTENT;
-
-    const parsed = JSON.parse(payload);
-    return mergeSavedContent(parsed);
-  } catch (e) {
-    console.warn('Failed to parse saved site content:', e);
-    return DEFAULT_SITE_CONTENT;
-  }
-}
-
 const SiteContentContext = createContext();
 
 export function SiteContentProvider({ children }) {
   const [siteContent, setSiteContent] = useState(DEFAULT_SITE_CONTENT);
-  const [isContentHydrated, setIsContentHydrated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  // Tracks whether the latest siteContent update originated from Supabase
-  // (Realtime/polling) vs a local admin action. Prevents save loops.
+  const [syncError, setSyncError] = useState(null);
+  const [lastSynced, setLastSynced] = useState(null);
+  const [syncStatus, setSyncStatus] = useState('idle');
+  // Prevents save loops when Realtime/polling updates state from Supabase.
   const supabaseOriginRef = useRef(false);
+  const pollingRef = useRef(null);
 
-  // Load shared website content from Supabase as the single source of truth.
-// Every device (desktop, mobile, incognito) fetches from Supabase so all
-// users see identical published content. localStorage is only an offline
-// fallback cache, never the primary source.
+  // Fetch content from Supabase — the single source of truth.
+  // No localStorage priority: every browser/device fetches from Supabase.
+  async function fetchContent() {
+    try {
+      setSyncStatus('fetching');
+      const { data, error } = await supabase
+        .from('site_content')
+        .select('content')
+        .eq('id', 'main')
+        .maybeSingle();
+
+      if (error) throw error;
+
+      if (data?.content) {
+        const next = mergeSavedContent({
+          ...data.content,
+          appointments: siteContent.appointments || []
+        });
+        supabaseOriginRef.current = true;
+        setSiteContent(next);
+        setLastSynced(new Date().toISOString());
+        setSyncError(null);
+        setSyncStatus('synced');
+        // Cache for offline fallback only — never the primary read source.
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+          localStorage.removeItem(LOCAL_EDIT_MARKER);
+        } catch (e) {
+          console.warn('Could not cache site content:', e);
+        }
+      } else {
+        setSyncError('No content found in database.');
+        setSyncStatus('error');
+      }
+    } catch (err) {
+      const msg = err && err.message ? err.message : 'Failed to load content from database.';
+      setSyncError(msg);
+      setSyncStatus('error');
+      // Offline fallback: use cached localStorage if Supabase is unreachable.
+      try {
+        const cached = localStorage.getItem(STORAGE_KEY);
+        if (cached) {
+          setSiteContent(readStoredSiteContent(cached));
+          setSyncStatus('cached');
+        }
+      } catch (e) {
+        console.warn('Offline cache read failed:', e);
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  function readStoredSiteContent(rawValue) {
+    try {
+      const payload = rawValue ?? localStorage.getItem(STORAGE_KEY);
+      if (!payload) return DEFAULT_SITE_CONTENT;
+      const parsed = JSON.parse(payload);
+      return mergeSavedContent(parsed);
+    } catch (e) {
+      console.warn('Failed to parse saved site content:', e);
+      return DEFAULT_SITE_CONTENT;
+    }
+  }
+
+  // Manual sync: force refetch from Supabase.
+  async function syncNow() {
+    setIsLoading(true);
+    await fetchContent();
+  }
+
+  // Load content on mount: Supabase first, then poll every 5s.
   useEffect(() => {
     let isMounted = true;
 
-    async function fetchSharedContent() {
-      try {
-        const { data, error } = await supabase
-          .from('site_content')
-          .select('content')
-          .eq('id', 'main')
-          .maybeSingle();
-
-        if (isMounted) {
-if (!error && data?.content) {
-            const next = mergeSavedContent({
-              ...data.content,
-              appointments: (siteContent.appointments || [])
-            });
-            supabaseOriginRef.current = true;
-            setSiteContent(next);
-            // Sync localStorage cache to match Supabase so offline reloads
-            // don't serve stale per-browser data.
-            try {
-              localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-            } catch (e) {
-              console.warn('Could not cache site content:', e);
-            }
-            localStorage.removeItem(LOCAL_EDIT_MARKER);
-          } else {
-            // Supabase unavailable: fall back to localStorage cache only.
-            const cached = localStorage.getItem(STORAGE_KEY);
-            if (cached) {
-              setSiteContent(readStoredSiteContent(cached));
-            }
-          }
-          setIsLoading(false);
-          setIsContentHydrated(true);
-        }
-      } catch (err) {
-        console.warn('Could not load shared site content:', err);
-        if (isMounted) {
-          setIsLoading(false);
-          setIsContentHydrated(true);
-        }
-      }
+    async function init() {
+      await fetchContent();
+      // Poll so other devices pick up admin changes within 5 seconds.
+      pollingRef.current = window.setInterval(() => {
+        if (isMounted) fetchContent();
+      }, 5000);
     }
 
-    fetchSharedContent();
-
-    // Poll as fallback so an open website on another device refreshes changes
-    // within 15 seconds even if Realtime is not available.
-    const pollingInterval = window.setInterval(fetchSharedContent, 15000);
+    init();
 
     return () => {
       isMounted = false;
-      window.clearInterval(pollingInterval);
+      if (pollingRef.current) window.clearInterval(pollingRef.current);
     };
   }, []);
 
   // Subscribe to Supabase Realtime for instant cross-device sync.
-  // When any admin saves on another device, this browser updates immediately.
   useEffect(() => {
     let isMounted = true;
     let channel = null;
@@ -305,22 +322,24 @@ if (!error && data?.content) {
               if (newContent) {
                 const next = mergeSavedContent({
                   ...newContent,
-                  appointments: (siteContent.appointments || [])
+                  appointments: siteContent.appointments || []
                 });
                 supabaseOriginRef.current = true;
                 setSiteContent(next);
+                setLastSynced(new Date().toISOString());
+                setSyncStatus('synced');
+                setSyncError(null);
                 try {
                   localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
                 } catch (e) {
                   console.warn('Could not cache realtime update:', e);
                 }
-                localStorage.removeItem(LOCAL_EDIT_MARKER);
               }
             }
           )
           .subscribe();
       } catch (e) {
-        // Realtime may not be enabled in Supabase; polling is the fallback.
+        // Realtime may not be enabled; polling is the fallback.
         console.warn('Supabase Realtime not available:', e);
       }
     }
@@ -335,53 +354,62 @@ if (!error && data?.content) {
     };
   }, []);
 
-  // Save shared content to Supabase whenever an admin change is made.
-// Supabase is written first; localStorage is only a per-browser cache.
-// Updates originating from Supabase (Realtime/polling) are skipped to
-// prevent save loops.
-  useEffect(() => {
-    if (!isContentHydrated) return;
+  // Save content to Supabase — single source of truth written first.
+  // localStorage is only a cache, updated after a successful Supabase write.
+  async function saveContent(nextContent) {
+    setIsLoading(true);
+    setSyncStatus('saving');
+    setSyncError(null);
 
-    // Skip saves that originated from Supabase itself (Realtime/polling).
-    if (supabaseOriginRef.current) {
-      supabaseOriginRef.current = false;
-      return;
-    }
+    try {
+      const serialized = JSON.stringify(nextContent);
 
-    const timer = window.setTimeout(async () => {
+      // Write to Supabase first.
+      const { error } = await supabase
+        .from('site_content')
+        .upsert({
+          id: 'main',
+          content: nextContent,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'id' });
+
+      if (error) throw error;
+
+      supabaseOriginRef.current = true;
+      setSiteContent(nextContent);
+      setLastSynced(new Date().toISOString());
+      setSyncStatus('synced');
+
+      // Update localStorage cache only after successful Supabase write.
       try {
-        const serialized = JSON.stringify(siteContent);
-
-        // Write to Supabase first (single source of truth).
-        const { error } = await supabase
-          .from('site_content')
-          .upsert({
-            id: 'main',
-            content: siteContent,
-            updated_at: new Date().toISOString()
-          }, { onConflict: 'id' });
-
-        if (error) {
-          console.warn('Could not save shared site content:', error.message);
-        } else {
-          // Only update localStorage cache after successful Supabase write.
-          localStorage.setItem(STORAGE_KEY, serialized);
-          localStorage.removeItem(LOCAL_EDIT_MARKER);
-
-          // Broadcast to other tabs in this browser for instant refresh.
-          if ('BroadcastChannel' in window) {
-            const bc = new BroadcastChannel('phizeeo_site_content_sync');
-            bc.postMessage({ key: STORAGE_KEY, payload: serialized });
-            bc.close();
-          }
-        }
+        localStorage.setItem(STORAGE_KEY, serialized);
+        localStorage.removeItem(LOCAL_EDIT_MARKER);
       } catch (e) {
-        console.warn('Failed to save site content:', e);
+        console.warn('Could not cache site content:', e);
       }
-    }, 350);
 
-    return () => window.clearTimeout(timer);
-  }, [siteContent, isContentHydrated]);
+      // Broadcast to other tabs in this browser for instant refresh.
+      if ('BroadcastChannel' in window) {
+        try {
+          const bc = new BroadcastChannel('phizeeo_site_content_sync');
+          bc.postMessage({ key: STORAGE_KEY, payload: serialized });
+          bc.close();
+        } catch (e) {
+          console.warn('BroadcastChannel failed:', e);
+        }
+      }
+
+      return { success: true };
+    } catch (e) {
+      const msg = e && e.message ? e.message : 'Failed to save to database.';
+      setSyncError(msg);
+      setSyncStatus('error');
+      console.warn('Failed to save site content:', e);
+      return { success: false, error: msg };
+    } finally {
+      setIsLoading(false);
+    }
+  }
 
   useEffect(() => {
     const handleStorage = (event) => {
@@ -397,12 +425,12 @@ if (!error && data?.content) {
     window.addEventListener('storage', handleStorage);
 
     if ('BroadcastChannel' in window) {
-      const channel = new BroadcastChannel('phizeeo_site_content_sync');
-      channel.onmessage = handleChannelMessage;
+      const bc = new BroadcastChannel('phizeeo_site_content_sync');
+      bc.onmessage = handleChannelMessage;
 
       return () => {
-        channel.onmessage = null;
-        channel.close();
+        bc.onmessage = null;
+        bc.close();
         window.removeEventListener('storage', handleStorage);
       };
     }
@@ -621,7 +649,6 @@ if (!error && data?.content) {
       appointments: prev.appointments.map(a => a.id === id ? { ...a, status: newStatus } : a)
     }));
 
-    // Try updating Supabase if table exists
     try {
       await supabase.from('appointments').update({ status: newStatus }).eq('id', id);
     } catch (e) {
@@ -651,6 +678,9 @@ if (!error && data?.content) {
   const resetToDefaults = () => {
     localStorage.removeItem(STORAGE_KEY);
     setSiteContent(DEFAULT_SITE_CONTENT);
+    setSyncStatus('idle');
+    setSyncError(null);
+    setLastSynced(null);
   };
 
   return (
@@ -658,6 +688,11 @@ if (!error && data?.content) {
       value={{
         siteContent,
         isLoading,
+        syncError,
+        lastSynced,
+        syncStatus,
+        syncNow,
+        saveContent,
         updateHeroContent,
         updateContactContent,
         addPicture,

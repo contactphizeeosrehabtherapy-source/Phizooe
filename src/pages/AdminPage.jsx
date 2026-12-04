@@ -1,7 +1,5 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { supabase } from '../lib/supabase';
-import { STORAGE_KEY, LOCAL_EDIT_MARKER } from '../context/SiteContentContext';
 import { 
   Lock, Key, Image as ImageIcon, Edit3, Users, Stethoscope, Briefcase, 
   MessageSquare, Calendar, Trash2, CheckCircle, Upload, Eye, RefreshCw, 
@@ -14,6 +12,11 @@ export default function AdminPage() {
   const {
     siteContent,
     isLoading,
+    syncError,
+    lastSynced,
+    syncStatus,
+    syncNow,
+    saveContent,
     updateHeroContent,
     updateContactContent,
     addPicture,
@@ -58,31 +61,12 @@ export default function AdminPage() {
   const handlePublishAllDevices = async () => {
     setIsPublishing(true);
     try {
-      const serialized = JSON.stringify(siteContent);
-
-      // Write to Supabase first (single source of truth).
-      const { error } = await supabase
-        .from('site_content')
-        .upsert({
-          id: 'main',
-          content: siteContent,
-          updated_at: new Date().toISOString()
-        }, { onConflict: 'id' });
-
-      if (error) throw error;
-
-      // Update localStorage cache only after successful Supabase write.
-      localStorage.setItem(STORAGE_KEY, serialized);
-      localStorage.removeItem(LOCAL_EDIT_MARKER);
-
-      // Broadcast to other tabs in this browser for instant refresh.
-      if ('BroadcastChannel' in window) {
-        const channel = new BroadcastChannel('phizeeo_site_content_sync');
-        channel.postMessage({ key: STORAGE_KEY, payload: serialized });
-        channel.close();
+      const result = await saveContent(siteContent);
+      if (result?.success) {
+        showToast('Published to all devices — desktop and mobile are in sync.');
+      } else {
+        showToast('Publish failed: ' + (result?.error || 'Unknown error'));
       }
-
-      showToast('Published to all devices — desktop and mobile are in sync.');
     } catch (e) {
       console.warn('Publish failed:', e);
       showToast('Publish failed. Check console for details.');
@@ -158,11 +142,16 @@ export default function AdminPage() {
   const [heroForm, setHeroForm] = useState(siteContent.hero);
   const [contactForm, setContactForm] = useState(siteContent.contact);
 
-  const handleSaveHero = (e) => {
+  const handleSaveHero = async (e) => {
     e.preventDefault();
     updateHeroContent(heroForm);
     updateContactContent(contactForm);
-    showToast('Site hero and contact info updated live!');
+    const result = await saveContent(siteContent);
+    if (result?.success) {
+      showToast('Saved to database — all devices will update within seconds.');
+    } else {
+      showToast('Save failed: ' + (result?.error || 'Unknown error'));
+    }
   };
 
   // --- TAB 3: DOCTOR / SPECIALIST EDIT FORM & PHOTO MANAGER ---
@@ -375,6 +364,23 @@ export default function AdminPage() {
           </Link>
 
           <button 
+            onClick={syncNow}
+            disabled={isLoading}
+            className="btn btn-outline-primary btn-sm"
+            title="Force refresh content from database"
+          >
+            {isLoading ? (
+              <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <RefreshCw size={14} style={{ animation: 'spin 1s linear infinite' }} /> Refreshing...
+              </span>
+            ) : (
+              <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <RefreshCw size={14} /> Refresh from Database
+              </span>
+            )}
+          </button>
+
+          <button 
             onClick={handlePublishAllDevices}
             disabled={isPublishing}
             className="btn btn-primary btn-sm"
@@ -409,6 +415,41 @@ export default function AdminPage() {
           </button>
         </div>
       </header>
+
+      {/* Sync Status Bar */}
+      <div className="admin-sync-bar">
+        <div className="sync-status-indicator">
+          <span className={syncStatus === 'synced' ? 'sync-dot synced' : syncStatus === 'saving' || syncStatus === 'fetching' ? 'sync-dot saving' : 'sync-dot error'}></span>
+          <span className="sync-label">
+            {syncStatus === 'synced' ? 'Synced with database' : syncStatus === 'saving' ? 'Saving...' : syncStatus === 'fetching' ? 'Loading from database...' : syncStatus === 'cached' ? 'Offline cache (database unreachable)' : 'Idle'}
+          </span>
+          {lastSynced && (
+            <span className="sync-time">Last synced: {new Date(lastSynced).toLocaleTimeString()}</span>
+          )}
+          {syncError && (
+            <span className="sync-error">⚠ {syncError}</span>
+          )}
+        </div>
+        <div className="sync-actions">
+          <button 
+            onClick={syncNow}
+            disabled={isLoading || syncStatus === 'saving'}
+            className="btn btn-outline-primary btn-sm"
+            title="Force refresh from database"
+          >
+            <RefreshCw size={14} /> Refresh Now
+          </button>
+          {syncError && (
+            <button 
+              onClick={() => setSyncError(null)}
+              className="btn btn-outline-danger btn-sm"
+              title="Dismiss error"
+            >
+            <X size={14} /> Dismiss
+            </button>
+          )}
+        </div>
+      </div>
 
       {/* Quick Metrics Bar */}
       <div className="admin-metrics-container">

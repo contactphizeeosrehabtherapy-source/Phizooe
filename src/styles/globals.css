@@ -2509,3 +2509,79 @@ button, a, input, select, textarea {
   100% { transform: translateX(100%); }
 }
 
+/* ==========================================================================
+   Admin Sync Status Bar
+   ========================================================================== */
+.admin-sync-bar {
+  background: linear-gradient(135deg, var(--color-dark-card), #1a1a1a);
+  border: 1px solid var(--color-dark-border);
+  border-radius: var(--radius-md);
+  padding: 0.85rem 1.25rem;
+  margin: 1rem 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  font-size: 0.85rem;
+}
+
+.sync-status-indicator {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.sync-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.sync-dot.synced {
+  background-color: #10B981;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.3);
+}
+
+.sync-dot.saving {
+  background-color: #F59E0B;
+  animation: sync-pulse 1.5s infinite;
+}
+
+.sync-dot.error {
+  background-color: #EF4444;
+}
+
+@keyframes sync-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+.sync-label {
+  color: #E5E7EB;
+  font-weight: 500;
+}
+
+.sync-time {
+  color: #9CA3AF;
+  font-size: 0.75rem;
+  font-family: var(--font-mono, monospace);
+}
+
+.sync-error {
+  color: #FCA5A5;
+  font-size: 0.75rem;
+  margin-left: 0.5rem;
+}
+
+.sync-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.admin-sync-bar .btn {
+  font-size: 0.75rem;
+  padding: 0.45rem 0.85rem;
+}
+
