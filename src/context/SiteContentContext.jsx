@@ -411,6 +411,25 @@ export function SiteContentProvider({ children }) {
     }
   }
 
+  // Auto-save: whenever an admin action changes siteContent locally,
+  // persist to Supabase (unless the change originated from Supabase itself,
+  // in which case we skip to prevent a save loop).
+  useEffect(() => {
+    if (!isContentHydrated) return;
+
+    // Skip saves that originated from Supabase (Realtime/polling).
+    if (supabaseOriginRef.current) {
+      supabaseOriginRef.current = false;
+      return;
+    }
+
+    const timer = window.setTimeout(async () => {
+      await saveContent(siteContent);
+    }, 500);
+
+    return () => window.clearTimeout(timer);
+  }, [siteContent, isContentHydrated, saveContent]);
+
   useEffect(() => {
     const handleStorage = (event) => {
       if (event.key !== STORAGE_KEY || !event.newValue) return;
