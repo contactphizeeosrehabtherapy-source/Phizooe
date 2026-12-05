@@ -415,8 +415,6 @@ export function SiteContentProvider({ children }) {
   // persist to Supabase (unless the change originated from Supabase itself,
   // in which case we skip to prevent a save loop).
   useEffect(() => {
-    if (!isContentHydrated) return;
-
     // Skip saves that originated from Supabase (Realtime/polling).
     if (supabaseOriginRef.current) {
       supabaseOriginRef.current = false;
@@ -428,7 +426,7 @@ export function SiteContentProvider({ children }) {
     }, 500);
 
     return () => window.clearTimeout(timer);
-  }, [siteContent, isContentHydrated, saveContent]);
+  }, [siteContent, saveContent]);
 
   useEffect(() => {
     const handleStorage = (event) => {
